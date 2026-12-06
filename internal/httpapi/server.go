@@ -130,6 +130,16 @@ func decodeJSON[T any](r *http.Request, v *T) error {
 	return dec.Decode(v)
 }
 
+// decodeJSONLenient decodes without rejecting unknown fields. Webhook
+// receivers use it: third-party senders (Alertmanager, Datadog, …) add
+// fields over time, and a strict decoder would turn every upstream
+// addition into a 400. Sentinel's own typed API keeps the strict decoder
+// above so client typos fail loudly.
+func decodeJSONLenient[T any](r *http.Request, v *T) error {
+	defer r.Body.Close()
+	return json.NewDecoder(r.Body).Decode(v)
+}
+
 func (s *Server) currentUser(r *http.Request) *model.User {
 	u, _ := r.Context().Value(userCtxKey).(*model.User)
 	return u
@@ -268,7 +278,7 @@ func (s *Server) handleIngestGeneric(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload alert.GenericWebhook
-	if err := decodeJSON(r, &payload); err != nil {
+	if err := decodeJSONLenient(r, &payload); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid request: "+err.Error())
 		return
 	}
@@ -292,7 +302,7 @@ func (s *Server) handleIngestAlertmanager(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var payload alert.AlertmanagerPayload
-	if err := decodeJSON(r, &payload); err != nil {
+	if err := decodeJSONLenient(r, &payload); err != nil {
 		s.writeErr(w, http.StatusBadRequest, "invalid request: "+err.Error())
 		return
 	}
@@ -343,6 +353,10 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Name == "" || req.Email == "" || req.Password == "" {
 		s.writeErr(w, http.StatusBadRequest, "name, email and password are required")
+		return
+	}
+	if len(req.Password) < 8 {
+		s.writeErr(w, http.StatusBadRequest, "password must be at least 8 characters")
 		return
 	}
 	if req.Role == "" {

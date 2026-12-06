@@ -64,11 +64,16 @@ Send `X-Sentinel-Key: <integration-key>`.
 
 - `GET /api/v1/alerts?service_id=&limit=` (default 100, max 500)
 - `GET /api/v1/incidents?status=&limit=`
-- `GET /api/v1/incidents/{id}`
+- `GET /api/v1/incidents/{id}` — `escalation_step` is the index of the
+  *next* step to fire (0 = no step fired yet; after step 0 fires it reads
+  1). `next_escalation_at` is null when no further step is due (acked,
+  resolved, or policy exhausted).
 - `POST /api/v1/incidents/{id}/ack` — acknowledges (stops escalation)
 - `POST /api/v1/incidents/{id}/resolve`
 - `GET /api/v1/incidents/{id}/notifications`
-- `GET /api/v1/audit?limit=`
+- `GET /api/v1/audit?limit=` — returns `{"events": [...]}` newest first;
+  each event has `id`, `actor`, `action`, `entity_type`, `entity_id`,
+  `detail`, `created_at`.
 
 ### AI (Milestone 3 — disabled in M1)
 

@@ -13,8 +13,10 @@
   .muted { color: #666; font-size: 0.9rem; }
   code { background: #f4f4f4; padding: 0.1rem 0.3rem; border-radius: 4px; }
   table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid #eee; padding: 0.4rem; text-align: left; }
+  .tablewrap { overflow-x: auto; }
   #login { margin-bottom: 1rem; } input { padding: 0.4rem; margin-right: 0.4rem; }
   button { padding: 0.4rem 0.8rem; cursor: pointer; }
+  #actionMsg { color: #c0392b; }
 </style>
 </head>
 <body>
@@ -31,6 +33,7 @@ arrives in Milestone 3 and is currently disabled.</p>
 
 <h2>Active incidents</h2>
 <div id="incidents"><p class="muted">Sign in to load incidents.</p></div>
+<p class="muted"><span id="actionMsg"></span> <span id="refreshed"></span></p>
 
 <h2>Services</h2>
 <div id="services"><p class="muted">—</p></div>
@@ -39,7 +42,8 @@ arrives in Milestone 3 and is currently disabled.</p>
 <div id="oncall"><p class="muted">—</p></div>
 
 <script>
-let token = null;
+let token = sessionStorage.getItem('sentinel_token') || null;
+let refreshTimer = null;
 async function api(path, opts) {
   opts = opts || {};
   opts.headers = Object.assign({}, opts.headers, token ? { Authorization: 'Bearer ' + token } : {});
@@ -53,9 +57,32 @@ async function doLogin() {
   try {
     const out = await api('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
     token = out.token;
+    sessionStorage.setItem('sentinel_token', token);
     document.getElementById('loginMsg').textContent = 'Signed in as ' + (out.user && out.user.name || email);
+    document.getElementById('login').style.display = 'none';
+    startAutoRefresh();
     loadAll();
   } catch (e) { document.getElementById('loginMsg').textContent = 'Login failed: ' + e.message; }
+}
+// Restore a previous session (same tab) instead of forcing a re-login
+// mid-incident. The token lives in sessionStorage: it survives reloads
+// but does not persist across browser restarts.
+async function restoreSession() {
+  if (!token) return;
+  try {
+    await api('/api/v1/users');
+    document.getElementById('login').style.display = 'none';
+    document.getElementById('loginMsg').textContent = 'Session restored.';
+    startAutoRefresh();
+    loadAll();
+  } catch (e) {
+    token = null;
+    sessionStorage.removeItem('sentinel_token');
+  }
+}
+function startAutoRefresh() {
+  if (refreshTimer) return;
+  refreshTimer = setInterval(loadAll, 15000);
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 async function loadAll() {
@@ -73,8 +100,8 @@ async function loadAll() {
   try {
     const svc = await api('/api/v1/services');
     document.getElementById('services').innerHTML = (svc.services || []).length
-      ? '<table><tr><th>Service</th><th>Policy</th><th>Integration key</th></tr>' +
-        svc.services.map(s => '<tr><td>' + esc(s.name) + '</td><td><code>' + esc(s.escalation_policy_id) + '</code></td><td><code>' + esc((s.integration_key || '').slice(0, 12)) + '…</code></td></tr>').join('') + '</table>'
+      ? '<div class="tablewrap"><table><tr><th>Service</th><th>Policy</th></tr>' +
+        svc.services.map(s => '<tr><td>' + esc(s.name) + '</td><td><code>' + esc(s.escalation_policy_id) + '</code></td></tr>').join('') + '</table></div>'
       : '<p class="muted">No services yet. Create one via the API (see docs/api.md).</p>';
   } catch (e) { /* ignore */ }
   try {
@@ -85,12 +112,26 @@ async function loadAll() {
       rows.push('<tr><td>' + esc(s.name) + '</td><td>' + esc(oc.user ? oc.user.name : oc.user_id || '—') + '</td><td>' + esc(oc.next_handoff || '') + '</td></tr>');
     }
     document.getElementById('oncall').innerHTML = rows.length
-      ? '<table><tr><th>Schedule</th><th>On call</th><th>Next handoff</th></tr>' + rows.join('') + '</table>'
+      ? '<div class="tablewrap"><table><tr><th>Schedule</th><th>On call</th><th>Next handoff</th></tr>' + rows.join('') + '</table></div>'
       : '<p class="muted">No schedules yet.</p>';
   } catch (e) { /* ignore */ }
+  document.getElementById('refreshed').textContent = 'Last refreshed ' + new Date().toLocaleTimeString() + '.';
 }
-async function ackIncident(id) { await api('/api/v1/incidents/' + id + '/ack', { method: 'POST' }); loadAll(); }
-async function resolveIncident(id) { await api('/api/v1/incidents/' + id + '/resolve', { method: 'POST' }); loadAll(); }
+async function ackIncident(id) {
+  try {
+    await api('/api/v1/incidents/' + id + '/ack', { method: 'POST' });
+    document.getElementById('actionMsg').textContent = '';
+    loadAll();
+  } catch (e) { document.getElementById('actionMsg').textContent = 'Acknowledge failed: ' + e.message; }
+}
+async function resolveIncident(id) {
+  try {
+    await api('/api/v1/incidents/' + id + '/resolve', { method: 'POST' });
+    document.getElementById('actionMsg').textContent = '';
+    loadAll();
+  } catch (e) { document.getElementById('actionMsg').textContent = 'Resolve failed: ' + e.message; }
+}
+restoreSession();
 </script>
 </body>
 </html>

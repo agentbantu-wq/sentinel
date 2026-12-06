@@ -52,6 +52,13 @@ func NormalizeSeverity(s string) string {
 func Fingerprint(serviceID, title string, labels map[string]string) string {
 	keys := make([]string, 0, len(labels))
 	for k := range labels {
+		// Internal bookkeeping labels (e.g. __sentinel_resolved) are not
+		// part of the signal's identity: a resolved Alertmanager alert
+		// must hash to the same fingerprint as its firing twin, or
+		// auto-resolve can never find the open alert.
+		if strings.HasPrefix(k, "__sentinel_") {
+			continue
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -100,18 +107,28 @@ func ParseGeneric(g GenericWebhook) (IngestRequest, error) {
 // AlertmanagerPayload is the subset of the Alertmanager webhook format
 // Sentinel understands. See
 // https://prometheus.io/docs/alerting/latest/configuration/#webhook_config
+// It carries the fields a real Alertmanager sends; unknown fields are
+// tolerated at decode time (see decodeJSONLenient), so future
+// Alertmanager additions do not break ingestion.
 type AlertmanagerPayload struct {
 	Receiver string `json:"receiver"`
 	Status   string `json:"status"`
 	Alerts   []struct {
-		Status      string            `json:"status"`
-		Labels      map[string]string `json:"labels"`
-		Annotations map[string]string `json:"annotations"`
-		StartsAt    time.Time         `json:"startsAt"`
-		EndsAt      time.Time         `json:"endsAt"`
+		Status       string            `json:"status"`
+		Labels       map[string]string `json:"labels"`
+		Annotations  map[string]string `json:"annotations"`
+		StartsAt     time.Time         `json:"startsAt"`
+		EndsAt       time.Time         `json:"endsAt"`
+		GeneratorURL string            `json:"generatorURL"`
+		Fingerprint  string            `json:"fingerprint"`
 	} `json:"alerts"`
-	GroupLabels  map[string]string `json:"groupLabels"`
-	CommonLabels map[string]string `json:"commonLabels"`
+	GroupLabels       map[string]string `json:"groupLabels"`
+	CommonLabels      map[string]string `json:"commonLabels"`
+	CommonAnnotations map[string]string `json:"commonAnnotations"`
+	ExternalURL       string            `json:"externalURL"`
+	Version           string            `json:"version"`
+	GroupKey          string            `json:"groupKey"`
+	TruncatedAlerts   int               `json:"truncatedAlerts"`
 }
 
 // ParseAlertmanager converts each alert in an Alertmanager webhook into

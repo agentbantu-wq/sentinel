@@ -262,9 +262,14 @@ func TestAlertmanagerIngest(t *testing.T) {
 	}, http.StatusCreated)
 	key := svc["integration_key"].(string)
 
-	payload := `{"receiver":"sentinel","status":"firing","alerts":[
-		{"status":"firing","labels":{"alertname":"KubePodCrashLooping","severity":"critical"},"annotations":{"summary":"checkout pod crashlooping"},"startsAt":"2026-12-06T12:00:00Z","endsAt":"2026-12-06T12:05:00Z"},
-		{"status":"firing","labels":{"alertname":"HighErrorRate","severity":"warning"},"annotations":{"summary":"5xx rate above 5%"},"startsAt":"2026-12-06T12:00:00Z","endsAt":"2026-12-06T12:05:00Z"}
+	// Full real-world Alertmanager payload: the standard fields a real
+	// Alertmanager sends (fingerprint, generatorURL, externalURL,
+	// groupKey, commonLabels/Annotations) plus a field from a newer
+	// Alertmanager than this code knows about — ingestion must accept
+	// all of it (QA 2026-12-06, F1).
+	payload := `{"receiver":"sentinel","status":"firing","version":"4","groupKey":"{}:{alertname=\"KubePodCrashLooping\"}","truncatedAlerts":0,"externalURL":"http://alertmanager:9093","groupLabels":{"alertname":"KubePodCrashLooping"},"commonLabels":{"alertname":"KubePodCrashLooping","severity":"critical"},"commonAnnotations":{"summary":"pod crashlooping"},"alerts":[
+		{"status":"firing","labels":{"alertname":"KubePodCrashLooping","severity":"critical","pod":"checkout-7d4f"},"annotations":{"summary":"checkout pod crashlooping"},"startsAt":"2026-12-06T12:00:00Z","endsAt":"2026-12-06T12:05:00Z","generatorURL":"http://prometheus:9090/graph?g0.expr=up","fingerprint":"abc123","futureFieldFromNewerAM":"must-be-tolerated"},
+		{"status":"firing","labels":{"alertname":"HighErrorRate","severity":"warning"},"annotations":{"summary":"5xx rate above 5%"},"startsAt":"2026-12-06T12:00:00Z","endsAt":"2026-12-06T12:05:00Z","generatorURL":"http://prometheus:9090/graph?g0.expr=err","fingerprint":"def456"}
 	]}`
 	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/ingest/alertmanager", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
@@ -294,6 +299,104 @@ func TestAlertmanagerIngest(t *testing.T) {
 	if out.Results[0].IncidentID == out.Results[1].IncidentID {
 		t.Fatalf("two distinct alerts collapsed into one incident")
 	}
+}
+
+// mustService creates a user, a schedule with that user on call, a policy
+// paging the schedule, and a service on the policy; it returns the service's
+// integration key.
+func mustService(t *testing.T, ts *httptest.Server, token string) string {
+	t.Helper()
+	alice := doJSON(t, "POST", ts.URL+"/api/v1/users", token, map[string]any{
+		"name": "Alice", "email": "alice@example.com", "role": "user", "password": "alice-pass",
+	}, http.StatusCreated)
+	aliceID := alice["id"].(string)
+	sched := doJSON(t, "POST", ts.URL+"/api/v1/schedules", token, map[string]any{
+		"name": "Primary", "timezone": "UTC",
+		"rotations": []map[string]any{{
+			"name": "weekly", "type": "weekly", "participants": []string{aliceID},
+			"start":       time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339),
+			"shift_hours": 168,
+		}},
+	}, http.StatusCreated)
+	pol := doJSON(t, "POST", ts.URL+"/api/v1/policies", token, map[string]any{
+		"name": "Default",
+		"steps": []map[string]any{{
+			"delay_minutes": 0,
+			"targets":       []map[string]any{{"type": "schedule", "id": sched["id"]}},
+		}},
+	}, http.StatusCreated)
+	svc := doJSON(t, "POST", ts.URL+"/api/v1/services", token, map[string]any{
+		"name": "checkout", "escalation_policy_id": pol["id"],
+	}, http.StatusCreated)
+	return svc["integration_key"].(string)
+}
+
+func postAM(t *testing.T, ts *httptest.Server, key, payload string, wantStatus int) map[string]any {
+	t.Helper()
+	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/ingest/alertmanager", bytes.NewBufferString(payload))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Sentinel-Key", key)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("ingest status = %d, want %d", resp.StatusCode, wantStatus)
+	}
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return out
+}
+
+// TestAlertmanagerAutoResolve proves the resolved path end to end: a firing
+// Alertmanager alert creates an incident, and the matching resolved alert
+// (same labels, status resolved) auto-resolves it. QA 2026-12-06 found
+// this silently did nothing: the resolved alert hashed to a different
+// fingerprint because __sentinel_resolved was part of the hash.
+func TestAlertmanagerAutoResolve(t *testing.T) {
+	ts, token, _ := testServer(t)
+	defer ts.Close()
+	key := mustService(t, ts, token)
+
+	fire := `{"receiver":"sentinel","status":"firing","alerts":[
+		{"status":"firing","labels":{"alertname":"KubePodCrashLooping","severity":"critical","pod":"checkout-7d4f"},"annotations":{"summary":"crashlooping"},"startsAt":"2026-12-06T12:00:00Z","endsAt":"2026-12-06T12:05:00Z","generatorURL":"http://prometheus:9090/graph","fingerprint":"abc123"}
+	]}`
+	out := postAM(t, ts, key, fire, http.StatusAccepted)
+	results := out["results"].([]any)
+	if len(results) != 1 {
+		t.Fatalf("firing results = %d, want 1", len(results))
+	}
+	incidentID := results[0].(map[string]any)["incident_id"].(string)
+
+	resolved := `{"receiver":"sentinel","status":"resolved","alerts":[
+		{"status":"resolved","labels":{"alertname":"KubePodCrashLooping","severity":"critical","pod":"checkout-7d4f"},"annotations":{"summary":"crashlooping"},"startsAt":"2026-12-06T12:00:00Z","endsAt":"2026-12-06T12:10:00Z","generatorURL":"http://prometheus:9090/graph","fingerprint":"abc123"}
+	]}`
+	out = postAM(t, ts, key, resolved, http.StatusAccepted)
+	results = out["results"].([]any)
+	if len(results) != 1 || results[0].(map[string]any)["resolved"] != true {
+		t.Fatalf("resolved results = %+v, want one resolved=true", results)
+	}
+	if got := results[0].(map[string]any)["incident_id"]; got != incidentID {
+		t.Fatalf("resolved incident = %v, want %s", got, incidentID)
+	}
+	inc := doJSON(t, "GET", ts.URL+"/api/v1/incidents/"+incidentID, token, nil, http.StatusOK)
+	if inc["status"] != "resolved" {
+		t.Fatalf("incident status = %v, want resolved", inc["status"])
+	}
+}
+
+// TestCreateUserPasswordMinLength: passwords shorter than 8 characters are
+// rejected server-side (QA 2026-12-06, O1).
+func TestCreateUserPasswordMinLength(t *testing.T) {
+	ts, token, _ := testServer(t)
+	defer ts.Close()
+	doJSON(t, "POST", ts.URL+"/api/v1/users", token, map[string]any{
+		"name": "Short", "email": "short@example.com", "role": "user", "password": "abc12",
+	}, http.StatusBadRequest)
+	doJSON(t, "POST", ts.URL+"/api/v1/users", token, map[string]any{
+		"name": "Ok", "email": "ok@example.com", "role": "user", "password": "12345678",
+	}, http.StatusCreated)
 }
 
 func TestAIInvestigateIsDisabled(t *testing.T) {

@@ -169,6 +169,10 @@ func bootstrapAdmin(ctx context.Context, st store.Store, logger *log.Logger) {
 	if password == "" {
 		password = randomPassword()
 		generated = true
+	} else if len(password) < 8 {
+		// Same floor as user creation: a short bootstrap password must
+		// fail loudly at startup, not silently create a weak admin.
+		logger.Fatalf("bootstrap admin: SENTINEL_ADMIN_PASSWORD must be at least 8 characters")
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
