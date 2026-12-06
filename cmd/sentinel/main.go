@@ -31,6 +31,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentbantu-wq/sentinel"
 	"github.com/agentbantu-wq/sentinel/internal/ai"
 	"github.com/agentbantu-wq/sentinel/internal/auth"
 	"github.com/agentbantu-wq/sentinel/internal/httpapi"
@@ -40,6 +41,11 @@ import (
 	"github.com/agentbantu-wq/sentinel/internal/store"
 	"github.com/agentbantu-wq/sentinel/internal/worker"
 )
+
+// uiHTML is the command-center page embedded in the binary so the UI
+// serves no matter which directory the binary is started from.
+// SENTINEL_WEB_DIR overrides it with a directory on disk.
+var uiHTML = sentinel.UIHTML
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -61,7 +67,7 @@ func main() {
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 	if showVersion {
-		fmt.Println("sentinel 0.1.0 (Milestone 1: deterministic paging)")
+		fmt.Println("sentinel 0.2.0 (deterministic paging + command center)")
 		return
 	}
 
@@ -119,7 +125,8 @@ func main() {
 		Service:   svc,
 		AIRuntime: aiRuntime,
 		Logger:    logger,
-		WebDir:    env("SENTINEL_WEB_DIR", "web"),
+		WebDir:    os.Getenv("SENTINEL_WEB_DIR"),
+		UIHTML:    uiHTML,
 	})
 	httpServer := &http.Server{
 		Addr:         env("SENTINEL_ADDR", ":8080"),
@@ -138,7 +145,7 @@ func main() {
 	w := worker.NewEscalationWorker(svc, interval, logger)
 	go w.Run(ctx)
 
-	logger.Printf("sentinel 0.1.0 listening on %s (store=%s)", httpServer.Addr, storeKind)
+	logger.Printf("sentinel 0.2.0 listening on %s (store=%s)", httpServer.Addr, storeKind)
 	go func() {
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Fatalf("http server: %v", err)

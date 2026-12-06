@@ -3,47 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sentinel — Operations Overview</title>
+<title>Sentinel — Command Center</title>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
-  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
-  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 0.5rem 0; }
-  .critical { border-left: 5px solid #c0392b; } .warning { border-left: 5px solid #d4a017; }
-  .info { border-left: 5px solid #2471a3; }
-  .muted { color: #666; font-size: 0.9rem; }
-  code { background: #f4f4f4; padding: 0.1rem 0.3rem; border-radius: 4px; }
-  table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid #eee; padding: 0.4rem; text-align: left; }
-  .tablewrap { overflow-x: auto; }
-  #login { margin-bottom: 1rem; } input { padding: 0.4rem; margin-right: 0.4rem; }
-  button { padding: 0.4rem 0.8rem; cursor: pointer; }
-  #actionMsg { color: #c0392b; }
+  /* One system. Dark ops console: flat surfaces, one accent per severity,
+     monospace numerals, 44px tap targets on small screens. No gradients. */
+  :root {
+    --bg: #0b0e13; --surface: #12161e; --surface2: #171c26; --line: #232a37;
+    --text: #e6e9ee; --muted: #8b94a3; --accent: #4f8ff7;
+    --critical: #f0524f; --warning: #e5a13c; --info: #4f8ff7; --ok: #3fb97f;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 0; font-size: 15px; line-height: 1.45; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 1rem 3rem; }
+  header { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; padding: 1rem 0 0.5rem; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 1.4rem; margin: 0; letter-spacing: 0.02em; }
+  header h1 .mark { color: var(--critical); }
+  header .sub { color: var(--muted); font-size: 0.9rem; }
+  header .clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.9rem; }
+  h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 1.75rem 0 0.5rem; }
+  .muted { color: var(--muted); font-size: 0.9rem; }
+  .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.9rem 1rem; margin: 0.5rem 0; }
+  .card.critical { border-left: 5px solid var(--critical); }
+  .card.warning { border-left: 5px solid var(--warning); }
+  .card.info { border-left: 5px solid var(--info); }
+  .chip { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; }
+  .chip.critical { background: rgba(240, 82, 79, 0.18); color: #ff8a87; }
+  .chip.warning { background: rgba(229, 161, 60, 0.16); color: #f2bd6d; }
+  .chip.info { background: rgba(79, 143, 247, 0.16); color: #8db4f8; }
+  .chip.triggered { background: rgba(240, 82, 79, 0.18); color: #ff8a87; }
+  .chip.acknowledged { background: rgba(229, 161, 60, 0.16); color: #f2bd6d; }
+  .chip.resolved { background: rgba(63, 185, 127, 0.16); color: #6fd3a1; }
+  button { background: var(--surface2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.9rem; cursor: pointer; font: inherit; min-height: 44px; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { border-color: var(--critical); color: #ff8a87; }
+  input, select { background: var(--surface2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; font: inherit; min-height: 44px; color-scheme: dark; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border-bottom: 1px solid var(--line); padding: 0.5rem 0.6rem; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .tablewrap table { margin: 0; }
+  code { background: var(--surface2); padding: 0.1rem 0.35rem; border-radius: 4px; font-size: 0.85em; }
+  #stormBanner { display: none; background: rgba(240, 82, 79, 0.14); border: 1px solid var(--critical); border-radius: var(--radius); padding: 0.9rem 1rem; margin-top: 1rem; }
+  #stormBanner.show { display: block; }
+  #stormBanner h2 { color: #ff8a87; margin-top: 0; }
+  .incrow { cursor: pointer; }
+  .incrow.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .incrow:hover { background: var(--surface2); }
+  .detail { background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); padding: 1rem; margin-top: 0.75rem; }
+  .detail h3 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+  .tl { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+  .tl li { padding: 0.35rem 0 0.35rem 1.1rem; border-left: 2px solid var(--line); position: relative; }
+  .tl li::before { content: ""; position: absolute; left: -5px; top: 0.7rem; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .tl li.critical::before { background: var(--critical); }
+  .tl li.resolved::before { background: var(--ok); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 1rem; margin: 0.5rem 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  #actionMsg { color: #ff8a87; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<h1>Sentinel <span class="muted">— AI-native on-call &amp; incident response (Milestone 1)</span></h1>
-<p class="muted">Deterministic paging. No AI is involved in delivering a page. AI investigation
-arrives in Milestone 3 and is currently disabled.</p>
+<div class="wrap">
+<header>
+  <h1><span class="mark">■</span> Sentinel</h1>
+  <span class="sub">Command center — deterministic paging, no AI in the paging path</span>
+  <span class="clock num" id="clock"></span>
+</header>
 
 <div id="login">
-  <input id="email" type="email" placeholder="admin@sentinel.local" size="26">
-  <input id="password" type="password" placeholder="password" size="18">
-  <button onclick="doLogin()">Sign in</button>
-  <span id="loginMsg" class="muted"></span>
+  <h2>Sign in</h2>
+  <div class="row">
+    <input id="email" type="email" placeholder="admin@sentinel.local" size="26" autocomplete="username">
+    <input id="password" type="password" placeholder="password" size="18" autocomplete="current-password">
+    <button class="primary" onclick="doLogin()">Sign in</button>
+    <span id="loginMsg" class="muted"></span>
+  </div>
 </div>
 
-<h2>Active incidents</h2>
+<div id="stormBanner" role="alert"></div>
+
+<h2>Active incidents <span class="muted" id="incCount"></span></h2>
 <div id="incidents"><p class="muted">Sign in to load incidents.</p></div>
+<div id="detail"></div>
+
+<h2>Escalation simulator</h2>
+<div class="card">
+  <p class="muted">Dry run: if an alert fired at the chosen time, who would be paged, and when? Nothing is sent and nothing is recorded.</p>
+  <div class="row">
+    <select id="simPolicy" aria-label="Escalation policy"></select>
+    <input id="simAt" type="datetime-local" aria-label="Fire time">
+    <button onclick="runSim()">Simulate</button>
+  </div>
+  <div id="simOut" style="margin-top:0.75rem"></div>
+</div>
+
+<div class="cols">
+  <div>
+    <h2>Services</h2>
+    <div id="services"><p class="muted">—</p></div>
+  </div>
+  <div>
+    <h2>On-call now</h2>
+    <div id="oncall"><p class="muted">—</p></div>
+  </div>
+</div>
+
 <p class="muted"><span id="actionMsg"></span> <span id="refreshed"></span></p>
-
-<h2>Services</h2>
-<div id="services"><p class="muted">—</p></div>
-
-<h2>On-call now</h2>
-<div id="oncall"><p class="muted">—</p></div>
+</div>
 
 <script>
 let token = sessionStorage.getItem('sentinel_token') || null;
-let refreshTimer = null;
+let refreshTimer = null, tickTimer = null;
+let cache = { incidents: [], services: [], schedules: [], policies: [], users: {}, teams: {} };
+let selectedIncident = null;
+
 async function api(path, opts) {
   opts = opts || {};
   opts.headers = Object.assign({}, opts.headers, token ? { Authorization: 'Bearer ' + token } : {});
@@ -51,6 +130,17 @@ async function api(path, opts) {
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function fmtDur(ms) {
+  if (ms == null || ms < 0) return '—';
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  if (h > 0) return h + 'h ' + String(m).padStart(2, '0') + 'm';
+  if (m > 0) return m + 'm ' + String(sec).padStart(2, '0') + 's';
+  return sec + 's';
+}
+function ageMs(iso) { return Date.now() - new Date(iso).getTime(); }
+
 async function doLogin() {
   const email = document.getElementById('email').value;
   const password = document.getElementById('password').value;
@@ -60,62 +150,162 @@ async function doLogin() {
     sessionStorage.setItem('sentinel_token', token);
     document.getElementById('loginMsg').textContent = 'Signed in as ' + (out.user && out.user.name || email);
     document.getElementById('login').style.display = 'none';
-    startAutoRefresh();
+    startTimers();
     loadAll();
   } catch (e) { document.getElementById('loginMsg').textContent = 'Login failed: ' + e.message; }
 }
-// Restore a previous session (same tab) instead of forcing a re-login
-// mid-incident. The token lives in sessionStorage: it survives reloads
-// but does not persist across browser restarts.
 async function restoreSession() {
   if (!token) return;
   try {
     await api('/api/v1/users');
     document.getElementById('login').style.display = 'none';
     document.getElementById('loginMsg').textContent = 'Session restored.';
-    startAutoRefresh();
+    startTimers();
     loadAll();
   } catch (e) {
     token = null;
     sessionStorage.removeItem('sentinel_token');
   }
 }
-function startAutoRefresh() {
-  if (refreshTimer) return;
-  refreshTimer = setInterval(loadAll, 15000);
+function startTimers() {
+  if (!refreshTimer) refreshTimer = setInterval(loadAll, 15000);
+  if (!tickTimer) tickTimer = setInterval(tickClocks, 1000);
 }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function tickClocks() {
+  document.getElementById('clock').textContent = new Date().toLocaleString();
+  document.querySelectorAll('[data-age]').forEach(el => {
+    el.textContent = fmtDur(ageMs(el.getAttribute('data-age')));
+  });
+}
+
 async function loadAll() {
   try {
-    const inc = await api('/api/v1/incidents?status=triggered&limit=20');
-    const list = inc.incidents || [];
-    document.getElementById('incidents').innerHTML = list.length ? list.map(i =>
-      '<div class="card ' + esc(i.severity) + '"><strong>' + esc(i.title) + '</strong> ' +
-      '<span class="muted">' + esc(i.severity) + ' · ' + esc(i.status) + ' · ' + esc(i.created_at) + '</span><br>' +
-      '<span class="muted">incident ' + esc(i.id) + '</span> ' +
-      '<button onclick="ackIncident(\'' + i.id + '\')">Acknowledge</button> ' +
-      '<button onclick="resolveIncident(\'' + i.id + '\')">Resolve</button></div>').join('')
-      : '<p class="muted">No active incidents. Quiet on-call.</p>';
-  } catch (e) { document.getElementById('incidents').innerHTML = '<p class="muted">Failed to load: ' + esc(e.message) + '</p>'; }
-  try {
-    const svc = await api('/api/v1/services');
-    document.getElementById('services').innerHTML = (svc.services || []).length
-      ? '<div class="tablewrap"><table><tr><th>Service</th><th>Policy</th></tr>' +
-        svc.services.map(s => '<tr><td>' + esc(s.name) + '</td><td><code>' + esc(s.escalation_policy_id) + '</code></td></tr>').join('') + '</table></div>'
-      : '<p class="muted">No services yet. Create one via the API (see docs/api.md).</p>';
-  } catch (e) { /* ignore */ }
-  try {
-    const scheds = await api('/api/v1/schedules');
-    const rows = [];
-    for (const s of (scheds.schedules || [])) {
+    const [inc, svc, sched, pol, storms] = await Promise.all([
+      api('/api/v1/incidents?limit=100'),
+      api('/api/v1/services'),
+      api('/api/v1/schedules'),
+      api('/api/v1/policies'),
+      api('/api/v1/storms'),
+    ]);
+    cache.incidents = inc.incidents || [];
+    cache.services = svc.services || [];
+    cache.schedules = sched.schedules || [];
+    cache.policies = pol.policies || [];
+    renderStorms(storms.storms || []);
+    renderIncidents();
+    renderServices();
+    renderOnCall();
+    renderSimPolicies();
+    document.getElementById('refreshed').textContent = 'Last refreshed ' + new Date().toLocaleTimeString() + '.';
+    if (selectedIncident) loadDetail(selectedIncident, true);
+  } catch (e) { document.getElementById('actionMsg').textContent = 'Load failed: ' + e.message; }
+}
+
+function svcName(id) {
+  const s = cache.services.find(x => x.id === id);
+  return s ? s.name : id;
+}
+function renderStorms(storms) {
+  const b = document.getElementById('stormBanner');
+  if (!storms.length) { b.className = ''; b.innerHTML = ''; return; }
+  b.className = 'show';
+  b.innerHTML = '<h2>Alert storm — ' + storms.length + ' service' + (storms.length > 1 ? 's' : '') + ' flooding</h2>' +
+    storms.map(s =>
+      '<div><strong>' + esc(s.service_name) + '</strong> — <span class="num">' + s.alert_count +
+      '</span> firing alerts, ' + s.distinct_fingerprints + ' distinct, worst ' +
+      '<span class="chip ' + esc(s.max_severity) + '">' + esc(s.max_severity) + '</span> ' +
+      'since <span class="num">' + esc(new Date(s.first_seen_at).toLocaleTimeString()) + '</span></div>'
+    ).join('');
+}
+function renderIncidents() {
+  const active = cache.incidents.filter(i => i.status !== 'resolved');
+  const resolved = cache.incidents.filter(i => i.status === 'resolved').slice(0, 5);
+  document.getElementById('incCount').textContent = active.length ? '(' + active.length + ' active)' : '';
+  const row = i => {
+    const tta = i.acked_at ? fmtDur(new Date(i.acked_at) - new Date(i.created_at))
+      : '<span class="num" data-age="' + esc(i.created_at) + '">' + fmtDur(ageMs(i.created_at)) + '</span>';
+    return '<tr class="incrow' + (selectedIncident === i.id ? ' selected' : '') + '" onclick="selectIncident(\'' + esc(i.id) + '\')">' +
+      '<td><span class="chip ' + esc(i.severity) + '">' + esc(i.severity) + '</span></td>' +
+      '<td><strong>' + esc(i.title) + '</strong><br><span class="muted">' + esc(svcName(i.service_id)) + ' · ' + esc(i.id.slice(0, 8)) + '</span></td>' +
+      '<td><span class="chip ' + esc(i.status) + '">' + esc(i.status) + '</span></td>' +
+      '<td class="num">' + tta + '</td>' +
+      '<td><button onclick="event.stopPropagation(); ackIncident(\'' + esc(i.id) + '\')">Acknowledge</button> ' +
+      '<button onclick="event.stopPropagation(); resolveIncident(\'' + esc(i.id) + '\')">Resolve</button></td></tr>';
+  };
+  let html = '';
+  if (active.length) {
+    html += '<div class="tablewrap"><table><tr><th>Severity</th><th>Incident</th><th>Status</th><th>Time to ack</th><th>Actions</th></tr>' +
+      active.map(row).join('') + '</table></div>';
+  } else {
+    html += '<p class="muted">No active incidents. Quiet on-call.</p>';
+  }
+  if (resolved.length) {
+    html += '<h2 style="margin-top:1.25rem">Recently resolved</h2><div class="tablewrap"><table>' +
+      resolved.map(i => '<tr><td><span class="chip ' + esc(i.severity) + '">' + esc(i.severity) + '</span></td><td>' + esc(i.title) + '</td><td class="muted">' + esc(svcName(i.service_id)) + '</td><td class="num">' + fmtDur(i.resolved_at ? new Date(i.resolved_at) - new Date(i.created_at) : null) + ' to resolve</td></tr>').join('') + '</table></div>';
+  }
+  document.getElementById('incidents').innerHTML = html;
+}
+function renderServices() {
+  document.getElementById('services').innerHTML = cache.services.length
+    ? '<div class="tablewrap"><table><tr><th>Service</th><th>Policy</th></tr>' +
+      cache.services.map(s => {
+        const p = cache.policies.find(x => x.id === s.escalation_policy_id);
+        return '<tr><td>' + esc(s.name) + '</td><td>' + esc(p ? p.name : s.escalation_policy_id) + '</td></tr>';
+      }).join('') + '</table></div>'
+    : '<p class="muted">No services yet. Create one via the API (see docs/api.md).</p>';
+}
+async function renderOnCall() {
+  const rows = [];
+  for (const s of cache.schedules) {
+    try {
       const oc = await api('/api/v1/schedules/' + s.id + '/oncall');
-      rows.push('<tr><td>' + esc(s.name) + '</td><td>' + esc(oc.user ? oc.user.name : oc.user_id || '—') + '</td><td>' + esc(oc.next_handoff || '') + '</td></tr>');
-    }
-    document.getElementById('oncall').innerHTML = rows.length
-      ? '<div class="tablewrap"><table><tr><th>Schedule</th><th>On call</th><th>Next handoff</th></tr>' + rows.join('') + '</table></div>'
-      : '<p class="muted">No schedules yet.</p>';
-  } catch (e) { /* ignore */ }
-  document.getElementById('refreshed').textContent = 'Last refreshed ' + new Date().toLocaleTimeString() + '.';
+      rows.push('<tr><td>' + esc(s.name) + '</td><td>' + esc(oc.user ? oc.user.name : oc.user_id || '—') + '</td><td class="num">' + esc(oc.next_handoff ? new Date(oc.next_handoff).toLocaleString() : '') + '</td></tr>');
+    } catch (e) { /* ignore */ }
+  }
+  document.getElementById('oncall').innerHTML = rows.length
+    ? '<div class="tablewrap"><table><tr><th>Schedule</th><th>On call</th><th>Next handoff</th></tr>' + rows.join('') + '</table></div>'
+    : '<p class="muted">No schedules yet.</p>';
+}
+function renderSimPolicies() {
+  const sel = document.getElementById('simPolicy');
+  const cur = sel.value;
+  sel.innerHTML = cache.policies.map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join('');
+  if (cur) sel.value = cur;
+  const at = document.getElementById('simAt');
+  if (!at.value) {
+    const d = new Date(Date.now() + 3600000);
+    at.value = d.toISOString().slice(0, 16);
+  }
+}
+
+async function selectIncident(id) {
+  selectedIncident = id;
+  renderIncidents();
+  loadDetail(id, false);
+}
+async function loadDetail(id, quiet) {
+  try {
+    const tl = await api('/api/v1/incidents/' + id + '/timeline');
+    const inc = tl.incident;
+    const evs = tl.events || [];
+    const kindClass = k => (k === 'triggered' || k === 'escalation' ? 'critical' : (k === 'resolved' || k === 'auto-resolved' ? 'resolved' : ''));
+    let html = '<div class="detail"><h3>' + esc(inc.title) + ' <span class="chip ' + esc(inc.severity) + '">' + esc(inc.severity) + '</span> <span class="chip ' + esc(inc.status) + '">' + esc(inc.status) + '</span></h3>' +
+      '<dl class="kv">' +
+      '<dt>Service</dt><dd>' + esc(svcName(inc.service_id)) + '</dd>' +
+      '<dt>Opened</dt><dd class="num">' + esc(new Date(inc.created_at).toLocaleString()) + '</dd>' +
+      '<dt>Occurrences</dt><dd class="num">' + inc.occurrences + '</dd>' +
+      (tl.time_to_ack_seconds != null ? '<dt>Time to ack</dt><dd class="num">' + fmtDur(tl.time_to_ack_seconds * 1000) + '</dd>' : '<dt>Time to ack</dt><dd class="num" data-age="' + esc(inc.created_at) + '">' + fmtDur(ageMs(inc.created_at)) + ' and counting</dd>') +
+      (tl.time_to_resolve_seconds != null ? '<dt>Time to resolve</dt><dd class="num">' + fmtDur(tl.time_to_resolve_seconds * 1000) + '</dd>' : '') +
+      (inc.next_escalation_at ? '<dt>Next escalation</dt><dd class="num">step ' + inc.escalation_step + ' at ' + esc(new Date(inc.next_escalation_at).toLocaleString()) + '</dd>' : '<dt>Next escalation</dt><dd>none — acked, resolved, or policy exhausted</dd>') +
+      '</dl>' +
+      '<h2 style="margin-top:1rem">Timeline</h2><ul class="tl">' +
+      (evs.length ? evs.map(e => '<li class="' + kindClass(e.kind) + '"><span class="num">' + esc(new Date(e.at).toLocaleTimeString()) + '</span> — <strong>' + esc(e.kind) + '</strong> ' + esc(e.text || '') + ' <span class="muted">(' + esc(e.actor || '') + ')</span></li>').join('') : '<li>No events yet.</li>') +
+      '</ul>' +
+      '<div class="row" style="margin-top:0.75rem"><button onclick="ackIncident(\'' + esc(id) + '\')">Acknowledge</button> <button class="danger" onclick="resolveIncident(\'' + esc(id) + '\')">Resolve</button> <button onclick="selectedIncident=null;document.getElementById(\'detail\').innerHTML=\'\';renderIncidents()">Close</button></div></div>';
+    document.getElementById('detail').innerHTML = html;
+  } catch (e) {
+    if (!quiet) document.getElementById('actionMsg').textContent = 'Detail failed: ' + e.message;
+  }
 }
 async function ackIncident(id) {
   try {
@@ -131,7 +321,23 @@ async function resolveIncident(id) {
     loadAll();
   } catch (e) { document.getElementById('actionMsg').textContent = 'Resolve failed: ' + e.message; }
 }
+async function runSim() {
+  const polId = document.getElementById('simPolicy').value;
+  const at = document.getElementById('simAt').value;
+  const out = document.getElementById('simOut');
+  if (!polId) { out.innerHTML = '<p class="muted">No policy yet — create one via the API first.</p>'; return; }
+  try {
+    const res = await api('/api/v1/policies/' + polId + '/simulate', { method: 'POST', body: JSON.stringify({ at: at ? new Date(at).toISOString() : null }) });
+    out.innerHTML = '<p><strong>' + esc(res.policy_name) + '</strong> — if an alert fired at <span class="num">' + esc(new Date(res.simulated_at).toLocaleString()) + '</span>:</p>' +
+      '<ol>' + res.steps.map(s =>
+        '<li><span class="num">' + esc(new Date(s.fire_at).toLocaleTimeString()) + '</span> — step ' + s.step + ' (' + (s.delay_minutes === 0 ? 'immediate' : '+' + s.delay_minutes + 'm') + '): ' +
+        s.targets.map(t => esc(t.name) + (t.on_call_user ? ' (on call: ' + esc(t.on_call_user) + ')' : '')).join(', ') + '</li>'
+      ).join('') + '</ol><p class="muted">Dry run — nobody was paged.</p>';
+  } catch (e) { out.innerHTML = '<p id="actionMsg">Simulation failed: ' + esc(e.message) + '</p>'; }
+}
 restoreSession();
+tickClocks();
+setInterval(tickClocks, 1000);
 </script>
 </body>
 </html>

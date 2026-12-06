@@ -7,28 +7,41 @@ Sentinel's mission: reduce the time between detecting an incident and
 restoring service by giving every engineering team an intelligent,
 autonomous incident response system.
 
-> **Status: Milestone 1 (v0.1.0) — deterministic paging is complete and
-> tested. AI investigation is Milestone 3 and is not in this release.**
+> **Status: v0.2.0 — deterministic paging plus the command center (QA'd
+> 2026-12-06, see [docs/QA-REPORT-2026-12-06.md](docs/QA-REPORT-2026-12-06.md)).
+> AI investigation is Milestone 3 and is not in this release.**
 > The server runs with zero AI configured, and paging works fully without
 > it. That is a design guarantee, not a limitation — see
 > [ADR-0002](docs/adr/0002-deterministic-paging.md).
 
-## What Sentinel does today (Milestone 1)
+## What Sentinel does today (v0.2.0)
 
 - **On-call schedules** — weekly/daily/hourly rotations, overrides,
   timezones, next-handoff computation.
 - **Escalation policies** — multi-step, time-driven escalation with
   repeat; acknowledgement stops all further paging.
+- **Escalation simulator** — dry-run any policy at any time ("what
+  happens if this fires at 3am?") with the exact page sequence and
+  on-call names; writes nothing, pages nobody.
 - **Alert ingestion** — generic webhook + Prometheus Alertmanager
   receiver, with fingerprinting and 10-minute deduplication (alert
-  storms collapse into one incident).
+  storms collapse into one incident). The Alertmanager receiver accepts
+  full real-world payloads, including `fingerprint`/`generatorURL`.
+- **Alert storm detection** — deterministic: ≥5 firing alerts from one
+  service in 10 minutes raises a storm banner in the command center.
 - **Incident lifecycle** — triggered → acknowledged → resolved, with
   time-to-ack / time-to-resolve tracking and auto-resolve from
-  Alertmanager.
+  Alertmanager. Every incident has a timeline (audit + notifications,
+  oldest first).
+- **Command center** — dark ops console at `/`: live incident list with
+  ticking time-to-ack, incident detail with timeline and next-escalation
+  preview, storm banner, escalation simulator, on-call now. No build
+  step; the full Next.js console is still Milestone 2.
 - **Notifications** — log channel always on; real SMTP email when
   configured. SMS/voice/Slack arrive in Milestone 2.
 - **Audit log** — every lifecycle and configuration change, append-only.
-- **Auth** — bcrypt passwords, bearer session tokens, admin bootstrap.
+- **Auth** — bcrypt passwords (minimum 8 characters), bearer session
+  tokens, admin bootstrap.
 - **Deployment** — single Go binary + PostgreSQL, or `docker compose up`.
 
 ## What Sentinel does NOT do yet (honest roadmap)
@@ -37,9 +50,9 @@ autonomous incident response system.
   `POST /api/v1/ai/investigate/{id}` returns 503 with that explanation.
 - No SMS/voice/Slack notifications yet — Milestone 2.
 - No SSO/OIDC, no multi-tenancy — Milestone 5.
-- No Next.js frontend yet — Milestone 1 ships a small static operations
-  page at `/`. The full command center is Milestone 2.
-- No production users. This is a v0.1.0 built and tested by its author;
+- No Next.js frontend yet — v0.2.0 ships a static command center at `/`.
+  The full 12-screen console is Milestone 2.
+- No production users. This is a v0.2.0 built and tested by its author;
   adoption is zero and no production deployment is claimed.
 
 ## Quick start

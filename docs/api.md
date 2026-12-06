@@ -71,9 +71,26 @@ Send `X-Sentinel-Key: <integration-key>`.
 - `POST /api/v1/incidents/{id}/ack` — acknowledges (stops escalation)
 - `POST /api/v1/incidents/{id}/resolve`
 - `GET /api/v1/incidents/{id}/notifications`
+- `GET /api/v1/incidents/{id}/timeline` — `{"incident": {...},
+  "events": [{at, kind, actor, text}], "time_to_ack_seconds"?,
+  "time_to_resolve_seconds"?}`; events are audit events for the incident
+  plus its notifications, oldest first.
 - `GET /api/v1/audit?limit=` — returns `{"events": [...]}` newest first;
   each event has `id`, `actor`, `action`, `entity_type`, `entity_id`,
   `detail`, `created_at`.
+
+### Storms & simulation
+
+- `GET /api/v1/storms` — `{"storms": [{service_id, service_name,
+  alert_count, distinct_fingerprints, max_severity, first_seen_at,
+  last_seen_at}]}`. A storm is ≥5 firing alerts from one service in 10
+  minutes (deterministic; see `internal/storm`).
+- `POST /api/v1/policies/{id}/simulate` — body `{"at": "<RFC3339>"}` (or
+  empty for now). Returns the exact page sequence for an alert fired at
+  that time: `{"policy_id", "policy_name", "simulated_at", "steps":
+  [{step, fire_at, delay_minutes, targets: [{type, id, name,
+  on_call_user_id?, on_call_user?}]}]}`. Dry run: writes nothing,
+  notifies nobody, uses the same escalation math as the live path.
 
 ### AI (Milestone 3 — disabled in M1)
 

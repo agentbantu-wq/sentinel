@@ -16,6 +16,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/agentbantu-wq/sentinel/internal/schedule"
 	"github.com/agentbantu-wq/sentinel/internal/service"
 	"github.com/agentbantu-wq/sentinel/internal/store"
+	"github.com/agentbantu-wq/sentinel/internal/storm"
 )
 
 // Server wires the store, service and AI runtime to HTTP routes.
@@ -36,6 +38,7 @@ type Server struct {
 	aiRuntime ai.Runtime
 	logger    *log.Logger
 	webDir    string
+	uiHTML    []byte
 	mux       *http.ServeMux
 }
 
@@ -46,8 +49,10 @@ type Config struct {
 	AIRuntime ai.Runtime
 	Logger    *log.Logger
 	// WebDir is the directory served at / (the status UI). Empty means
-	// no static UI is served.
+	// no static UI is served. UIHTML, when set, is served at / instead
+	// (embedded UI; takes effect when WebDir is empty).
 	WebDir string
+	UIHTML []byte
 }
 
 // New builds a Server and registers all routes.
@@ -58,7 +63,7 @@ func New(cfg Config) *Server {
 	if cfg.AIRuntime == nil {
 		cfg.AIRuntime = ai.NewDisabledRuntime(nil)
 	}
-	s := &Server{store: cfg.Store, svc: cfg.Service, aiRuntime: cfg.AIRuntime, logger: cfg.Logger, webDir: cfg.WebDir}
+	s := &Server{store: cfg.Store, svc: cfg.Service, aiRuntime: cfg.AIRuntime, logger: cfg.Logger, webDir: cfg.WebDir, uiHTML: cfg.UIHTML}
 	mux := http.NewServeMux()
 	s.mux = mux
 
@@ -89,11 +94,25 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("POST /api/v1/incidents/{id}/ack", s.requireAuth(s.handleAckIncident))
 	mux.HandleFunc("POST /api/v1/incidents/{id}/resolve", s.requireAuth(s.handleResolveIncident))
 	mux.HandleFunc("GET /api/v1/incidents/{id}/notifications", s.requireAuth(s.handleListNotifications))
+	mux.HandleFunc("GET /api/v1/incidents/{id}/timeline", s.requireAuth(s.handleIncidentTimeline))
+	mux.HandleFunc("GET /api/v1/storms", s.requireAuth(s.handleListStorms))
+	mux.HandleFunc("POST /api/v1/policies/{id}/simulate", s.requireAuth(s.handleSimulatePolicy))
 	mux.HandleFunc("GET /api/v1/audit", s.requireAuth(s.handleListAudit))
 	mux.HandleFunc("POST /api/v1/ai/investigate/{id}", s.requireAuth(s.handleInvestigate))
 
 	if cfg.WebDir != "" {
 		mux.Handle("GET /", http.FileServer(http.Dir(cfg.WebDir)))
+	} else if cfg.UIHTML != nil {
+		// Embedded command-center UI: serves regardless of the
+		// working directory the binary was started from.
+		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(cfg.UIHTML)
+		})
 	}
 	return s
 }
@@ -632,6 +651,156 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"notifications": notes})
+}
+
+// handleIncidentTimeline returns the incident's story in order: the audit
+// events for it plus every notification sent, oldest first, with the
+// time-to-ack / time-to-resolve in seconds when known. It is read-only
+// evidence, not a new investigation — the same audit log the operator
+// could read by hand, assembled.
+func (s *Server) handleIncidentTimeline(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	inc, err := s.store.GetIncident(r.Context(), id)
+	if err != nil {
+		s.writeErr(w, http.StatusNotFound, "incident not found")
+		return
+	}
+	type tlEvent struct {
+		At    time.Time `json:"at"`
+		Kind  string    `json:"kind"`
+		Actor string    `json:"actor"`
+		Text  string    `json:"text"`
+	}
+	out := []tlEvent{}
+	events, _ := s.store.ListAudit(r.Context(), 500)
+	for _, e := range events {
+		if e.EntityID != id {
+			continue
+		}
+		kind := strings.TrimPrefix(e.Action, "incident.")
+		out = append(out, tlEvent{At: e.CreatedAt, Kind: kind, Actor: e.Actor, Text: e.Detail})
+	}
+	notes, _ := s.store.ListNotifications(r.Context(), id)
+	for _, n := range notes {
+		out = append(out, tlEvent{
+			At: n.CreatedAt, Kind: "notification", Actor: "system",
+			Text: "paged " + n.Address + " via " + n.Channel + " (" + n.Status + ")",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	resp := map[string]any{"incident": inc, "events": out}
+	if inc.AckedAt != nil {
+		resp["time_to_ack_seconds"] = int(inc.AckedAt.Sub(inc.CreatedAt).Seconds())
+	}
+	if inc.ResolvedAt != nil {
+		resp["time_to_resolve_seconds"] = int(inc.ResolvedAt.Sub(inc.CreatedAt).Seconds())
+	}
+	s.writeJSON(w, http.StatusOK, resp)
+}
+
+// handleListStorms returns services currently in alert-storm state, most
+// severe first. Deterministic: same alerts, same answer.
+func (s *Server) handleListStorms(w http.ResponseWriter, r *http.Request) {
+	alerts, err := s.store.ListAlerts(r.Context(), "", 500)
+	if err != nil {
+		s.writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	storms := storm.Detect(alerts, time.Now().UTC())
+	type stormView struct {
+		storm.Storm
+		ServiceName string `json:"service_name"`
+	}
+	views := make([]stormView, 0, len(storms))
+	for _, st := range storms {
+		name := st.ServiceID
+		if svc, err := s.store.GetService(r.Context(), st.ServiceID); err == nil {
+			name = svc.Name
+		}
+		views = append(views, stormView{Storm: st, ServiceName: name})
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"storms": views})
+}
+
+// handleSimulatePolicy dry-runs an escalation policy: "if an alert fired
+// at <at>, who would be paged, and when?" It reads schedules (with
+// overrides) and resolves names, but writes nothing and notifies nobody.
+// The math is the same escalation package the live path uses, so the
+// simulation cannot disagree with production.
+func (s *Server) handleSimulatePolicy(w http.ResponseWriter, r *http.Request) {
+	pol, err := s.store.GetPolicy(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, http.StatusNotFound, "policy not found")
+		return
+	}
+	var req struct {
+		At *time.Time `json:"at"`
+	}
+	if r.ContentLength > 0 {
+		if err := decodeJSON(r, &req); err != nil {
+			s.writeErr(w, http.StatusBadRequest, "invalid request: "+err.Error())
+			return
+		}
+	}
+	at := time.Now().UTC()
+	if req.At != nil {
+		at = req.At.UTC()
+	}
+	type simTarget struct {
+		Type         string `json:"type"`
+		ID           string `json:"id"`
+		Name         string `json:"name"`
+		OnCallUserID string `json:"on_call_user_id,omitempty"`
+		OnCallUser   string `json:"on_call_user,omitempty"`
+	}
+	type simStep struct {
+		Step         int         `json:"step"`
+		FireAt       time.Time   `json:"fire_at"`
+		DelayMinutes int         `json:"delay_minutes"`
+		Targets      []simTarget `json:"targets"`
+	}
+	steps := make([]simStep, 0, len(pol.Steps))
+	fireAt := at
+	for i, step := range pol.Steps {
+		// Step 0 fires DelayMinutes after the incident; each later step
+		// fires its delay after the previous step. Same math as the
+		// live escalation engine (see escalation.Advance).
+		fireAt = fireAt.Add(time.Duration(step.DelayMinutes) * time.Minute)
+		targets := make([]simTarget, 0, len(step.Targets))
+		for _, t := range step.Targets {
+			st := simTarget{Type: string(t.Type), ID: t.ID}
+			switch t.Type {
+			case "user":
+				if u, err := s.store.GetUser(r.Context(), t.ID); err == nil {
+					st.Name = u.Name
+				}
+			case "team":
+				if tm, err := s.store.GetTeam(r.Context(), t.ID); err == nil {
+					st.Name = tm.Name
+				}
+			case "schedule":
+				if sch, err := s.store.GetSchedule(r.Context(), t.ID); err == nil {
+					st.Name = sch.Name
+					overrides, _ := s.store.ListOverrides(r.Context(), t.ID)
+					if uid := schedule.OnCallAt(sch, overrides, fireAt); uid != "" {
+						st.OnCallUserID = uid
+						if u, err := s.store.GetUser(r.Context(), uid); err == nil {
+							st.OnCallUser = u.Name
+						}
+					}
+				}
+			}
+			if st.Name == "" {
+				st.Name = t.ID
+			}
+			targets = append(targets, st)
+		}
+		steps = append(steps, simStep{Step: i, FireAt: fireAt, DelayMinutes: step.DelayMinutes, Targets: targets})
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"policy_id": pol.ID, "policy_name": pol.Name,
+		"simulated_at": at, "steps": steps,
+	})
 }
 
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {

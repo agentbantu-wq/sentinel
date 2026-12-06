@@ -33,6 +33,13 @@ extracted only when scale or operational requirements justify it.
               └────────────────────┘ │ sms/slack│ │ runtime)      │
                                      │ M2)     │ └───────────────┘
                                      └──────────┘
+              ┌─────────────────▼──┐ ┌─────▼─────────────┐
+              │ storm              │ │ httpapi additions │
+              │ (≥5 firing alerts │ │ timeline, storms, │
+              │ /service/10min,   │ │ policy simulator —│
+              │ pure rules)        │ │ dry-run, same math│
+              └────────────────────┘ │ as escalation     │
+                                     └───────────────────┘
                          ┌──────────────▼──────────────────┐
                          │   Store interface               │
                          │   MemoryStore | PostgresStore   │

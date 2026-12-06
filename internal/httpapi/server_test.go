@@ -399,6 +399,201 @@ func TestCreateUserPasswordMinLength(t *testing.T) {
 	}, http.StatusCreated)
 }
 
+func postGeneric(t *testing.T, ts *httptest.Server, key, title string, wantStatus int) map[string]any {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"title": title, "severity": "critical", "source": "qa"})
+	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/ingest/generic", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Sentinel-Key", key)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("ingest status = %d, want %d", resp.StatusCode, wantStatus)
+	}
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return out
+}
+
+// TestIncidentTimeline: fire -> ack -> resolve produces a timeline with
+// the three lifecycle events in order plus the page notification, and
+// time-to-ack / time-to-resolve in seconds.
+func TestIncidentTimeline(t *testing.T) {
+	ts, token, _ := testServer(t)
+	defer ts.Close()
+	key := mustService(t, ts, token)
+	out := postGeneric(t, ts, key, "Timeline probe", http.StatusAccepted)
+	incidentID := out["incident_id"].(string)
+	doJSON(t, "POST", ts.URL+"/api/v1/incidents/"+incidentID+"/ack", token, nil, http.StatusOK)
+	doJSON(t, "POST", ts.URL+"/api/v1/incidents/"+incidentID+"/resolve", token, nil, http.StatusOK)
+	tl := doJSON(t, "GET", ts.URL+"/api/v1/incidents/"+incidentID+"/timeline", token, nil, http.StatusOK)
+	events, ok := tl["events"].([]any)
+	if !ok || len(events) < 4 {
+		t.Fatalf("timeline events = %+v, want >= 4", tl["events"])
+	}
+	kinds := []string{}
+	prev := ""
+	for _, e := range events {
+		ev := e.(map[string]any)
+		kinds = append(kinds, ev["kind"].(string))
+		at := ev["at"].(string)
+		if at < prev {
+			t.Fatalf("timeline out of order at %v", ev)
+		}
+		prev = at
+	}
+	for _, want := range []string{"triggered", "acknowledged", "resolved", "notification"} {
+		found := false
+		for _, k := range kinds {
+			if k == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("timeline kinds = %v, missing %q", kinds, want)
+		}
+	}
+	if _, ok := tl["time_to_ack_seconds"]; !ok {
+		t.Fatalf("timeline missing time_to_ack_seconds: %+v", tl)
+	}
+	if _, ok := tl["time_to_resolve_seconds"]; !ok {
+		t.Fatalf("timeline missing time_to_resolve_seconds: %+v", tl)
+	}
+}
+
+// TestStormsEndpoint: 5 distinct alerts for one service inside 10 minutes
+// is a storm; 2 alerts for another service is not.
+func TestStormsEndpoint(t *testing.T) {
+	ts, token, _ := testServer(t)
+	defer ts.Close()
+	key := mustService(t, ts, token)
+	for i := 0; i < 5; i++ {
+		postGeneric(t, ts, key, "Storm alert "+string(rune('A'+i)), http.StatusAccepted)
+	}
+	// Second service with only 2 alerts.
+	svc2 := doJSON(t, "POST", ts.URL+"/api/v1/services", token, map[string]any{
+		"name": "quiet", "escalation_policy_id": mustPolicyForStorms(t, ts, token),
+	}, http.StatusCreated)
+	key2 := svc2["integration_key"].(string)
+	for i := 0; i < 2; i++ {
+		postGeneric(t, ts, key2, "Quiet alert "+string(rune('A'+i)), http.StatusAccepted)
+	}
+	res := doJSON(t, "GET", ts.URL+"/api/v1/storms", token, nil, http.StatusOK)
+	storms, ok := res["storms"].([]any)
+	if !ok || len(storms) != 1 {
+		t.Fatalf("storms = %+v, want exactly 1", res["storms"])
+	}
+	s := storms[0].(map[string]any)
+	if s["service_name"] != "checkout" || int(s["alert_count"].(float64)) != 5 {
+		t.Fatalf("storm = %+v, want checkout/5", s)
+	}
+	if int(s["distinct_fingerprints"].(float64)) != 5 {
+		t.Fatalf("storm distinct fingerprints = %v, want 5", s["distinct_fingerprints"])
+	}
+}
+
+func mustPolicyForStorms(t *testing.T, ts *httptest.Server, token string) string {
+	t.Helper()
+	alice := doJSON(t, "POST", ts.URL+"/api/v1/users", token, map[string]any{
+		"name": "Alice2", "email": "alice2@example.com", "role": "user", "password": "alice-pass",
+	}, http.StatusCreated)
+	sched := doJSON(t, "POST", ts.URL+"/api/v1/schedules", token, map[string]any{
+		"name": "Primary2", "timezone": "UTC",
+		"rotations": []map[string]any{{
+			"name": "weekly", "type": "weekly", "participants": []string{alice["id"].(string)},
+			"start":       time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339),
+			"shift_hours": 168,
+		}},
+	}, http.StatusCreated)
+	pol := doJSON(t, "POST", ts.URL+"/api/v1/policies", token, map[string]any{
+		"name": "Default2",
+		"steps": []map[string]any{{
+			"delay_minutes": 0,
+			"targets":       []map[string]any{{"type": "schedule", "id": sched["id"]}},
+		}},
+	}, http.StatusCreated)
+	return pol["id"].(string)
+}
+
+// TestPolicySimulate: a dry run returns the exact page sequence for a
+// fixed 3am fire time, resolves the on-call user by name, and creates
+// no notifications and no audit events (a simulation must not page).
+func TestPolicySimulate(t *testing.T) {
+	ts, token, _ := testServer(t)
+	defer ts.Close()
+	key := mustService(t, ts, token)
+	_ = key
+	// Build a two-step policy: schedule now, team in 5 minutes.
+	alice := doJSON(t, "GET", ts.URL+"/api/v1/users", token, nil, http.StatusOK)
+	_ = alice
+	users := alice["users"].([]any)
+	aliceID := users[0].(map[string]any)["id"].(string)
+	team := doJSON(t, "POST", ts.URL+"/api/v1/teams", token, map[string]any{
+		"name": "Platform", "member_ids": []string{aliceID},
+	}, http.StatusCreated)
+	scheds := doJSON(t, "GET", ts.URL+"/api/v1/schedules", token, nil, http.StatusOK)
+	schedID := scheds["schedules"].([]any)[0].(map[string]any)["id"].(string)
+	pol := doJSON(t, "POST", ts.URL+"/api/v1/policies", token, map[string]any{
+		"name": "Night",
+		"steps": []map[string]any{
+			{"delay_minutes": 0, "targets": []map[string]any{{"type": "schedule", "id": schedID}}},
+			{"delay_minutes": 5, "targets": []map[string]any{{"type": "team", "id": team["id"]}}},
+		},
+	}, http.StatusCreated)
+	polID := pol["id"].(string)
+
+	before := doJSON(t, "GET", ts.URL+"/api/v1/audit?limit=500", token, nil, http.StatusOK)
+	beforeCount := len(before["events"].([]any))
+
+	body, _ := json.Marshal(map[string]any{"at": "2026-12-06T03:00:00Z"})
+	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/policies/"+polID+"/simulate", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("simulate: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("simulate status = %d, want 200", resp.StatusCode)
+	}
+	var out struct {
+		Steps []struct {
+			Step    int       `json:"step"`
+			FireAt  time.Time `json:"fire_at"`
+			Targets []struct {
+				Type       string `json:"type"`
+				Name       string `json:"name"`
+				OnCallUser string `json:"on_call_user"`
+			} `json:"targets"`
+		} `json:"steps"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode simulate: %v", err)
+	}
+	if len(out.Steps) != 2 {
+		t.Fatalf("steps = %d, want 2", len(out.Steps))
+	}
+	want0, _ := time.Parse(time.RFC3339, "2026-12-06T03:00:00Z")
+	want1, _ := time.Parse(time.RFC3339, "2026-12-06T03:05:00Z")
+	if !out.Steps[0].FireAt.Equal(want0) || !out.Steps[1].FireAt.Equal(want1) {
+		t.Fatalf("fire times = %v, %v; want %v, %v", out.Steps[0].FireAt, out.Steps[1].FireAt, want0, want1)
+	}
+	if out.Steps[0].Targets[0].Type != "schedule" || out.Steps[0].Targets[0].OnCallUser == "" {
+		t.Fatalf("step 0 target = %+v, want schedule with on-call user resolved", out.Steps[0].Targets[0])
+	}
+	if out.Steps[1].Targets[0].Type != "team" || out.Steps[1].Targets[0].Name != "Platform" {
+		t.Fatalf("step 1 target = %+v, want team Platform", out.Steps[1].Targets[0])
+	}
+	after := doJSON(t, "GET", ts.URL+"/api/v1/audit?limit=500", token, nil, http.StatusOK)
+	if len(after["events"].([]any)) != beforeCount {
+		t.Fatalf("simulate created audit events: before %d, after %d", beforeCount, len(after["events"].([]any)))
+	}
+}
+
 func TestAIInvestigateIsDisabled(t *testing.T) {
 	ts, token, _ := testServer(t)
 	defer ts.Close()

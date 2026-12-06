@@ -25,8 +25,13 @@ Nothing is marked done until its tests pass and its docs are updated.
       Monitor webhook parsers (same IngestRequest pipeline)
 - [ ] Kubernetes events receiver
 - [ ] SMS/voice via Twilio; Slack notifications
-- [ ] Alert correlation, suppression, severity classification, storm detection
-- [ ] Next.js/React/TypeScript command center (12 screens from the vision)
+- [x] Alert correlation, suppression, severity classification, storm detection
+      (v0.2.0: deterministic storm detection, ≥5 firing alerts / service /
+      10 min; correlation + suppression still open)
+- [x] Command center: static dark ops console at `/` (v0.2.0 — live
+      incidents with ticking time-to-ack, incident timeline, storm banner,
+      escalation simulator). The full Next.js console (12 screens) is
+      still open.
 - [ ] NATS JetStream event backbone (alert/escalation/audit subjects)
 - [ ] OpenTelemetry instrumentation, Prometheus metrics, Grafana dashboards
 - [ ] Incident simulations harness (CrashLoopBackOff, DB exhaustion, DNS
