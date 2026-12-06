@@ -78,11 +78,11 @@ type Override struct {
 // Schedule is a named on-call calendar in a timezone, with rotations and
 // overrides. A schedule may have several rotations (e.g. primary + secondary).
 type Schedule struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Timezone   string     `json:"timezone"` // IANA name, e.g. "America/Chicago"
-	Rotations  []Rotation `json:"rotations"`
-	CreatedAt  time.Time  `json:"created_at"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Timezone  string     `json:"timezone"` // IANA name, e.g. "America/Chicago"
+	Rotations []Rotation `json:"rotations"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // TargetType identifies what an escalation step notifies.
@@ -146,9 +146,9 @@ type Alert struct {
 
 // IncidentStatus values for the response lifecycle.
 const (
-	IncidentTriggered     = "triggered"
-	IncidentAcknowledged  = "acknowledged"
-	IncidentResolved      = "resolved"
+	IncidentTriggered    = "triggered"
+	IncidentAcknowledged = "acknowledged"
+	IncidentResolved     = "resolved"
 )
 
 // Incident is one response effort for an alert. EscalationStep is the index

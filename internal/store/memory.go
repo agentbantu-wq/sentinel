@@ -33,7 +33,7 @@ type MemoryStore struct {
 	teams         map[string]*model.Team
 	services      map[string]*model.Service
 	servicesByKey map[string]*model.Service
-	schedules    map[string]*model.Schedule
+	schedules     map[string]*model.Schedule
 	overrides     map[string][]*model.Override
 	policies      map[string]*model.EscalationPolicy
 	alerts        map[string]*model.Alert
@@ -64,8 +64,12 @@ func (m *MemoryStore) Ping(context.Context) error { return nil }
 func (m *MemoryStore) Close() error               { return nil }
 
 // clone helpers keep callers from mutating stored state.
-func cloneUser(u *model.User) *model.User   { c := *u; return &c }
-func cloneTeam(t *model.Team) *model.Team   { c := *t; c.MemberIDs = append([]string(nil), t.MemberIDs...); return &c }
+func cloneUser(u *model.User) *model.User { c := *u; return &c }
+func cloneTeam(t *model.Team) *model.Team {
+	c := *t
+	c.MemberIDs = append([]string(nil), t.MemberIDs...)
+	return &c
+}
 func cloneService(s *model.Service) *model.Service {
 	c := *s
 	return &c

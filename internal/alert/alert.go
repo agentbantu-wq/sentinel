@@ -110,7 +110,7 @@ type AlertmanagerPayload struct {
 		StartsAt    time.Time         `json:"startsAt"`
 		EndsAt      time.Time         `json:"endsAt"`
 	} `json:"alerts"`
-	GroupLabels map[string]string `json:"groupLabels"`
+	GroupLabels  map[string]string `json:"groupLabels"`
 	CommonLabels map[string]string `json:"commonLabels"`
 }
 

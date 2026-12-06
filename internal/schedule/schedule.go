@@ -65,7 +65,7 @@ func NextHandoff(sched *model.Schedule, overrides []*model.Override, t time.Time
 		}
 		shift := time.Duration(rot.ShiftHours) * time.Hour
 		elapsed := t.Sub(rot.Start)
-		current := int(elapsed/shift)
+		current := int(elapsed / shift)
 		return rot.Start.Add(time.Duration(current+1) * shift)
 	}
 	return time.Time{}

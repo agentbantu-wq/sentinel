@@ -36,10 +36,10 @@ type Message struct {
 
 // CompletionRequest is a single model call.
 type CompletionRequest struct {
-	System     string    `json:"system"`
-	Messages   []Message `json:"messages"`
-	MaxTokens  int       `json:"max_tokens"`
-	Temperature float64  `json:"temperature"`
+	System      string    `json:"system"`
+	Messages    []Message `json:"messages"`
+	MaxTokens   int       `json:"max_tokens"`
+	Temperature float64   `json:"temperature"`
 	// JSONMode asks the provider for a structured JSON response.
 	JSONMode bool `json:"json_mode"`
 	// BudgetCents caps the cost of this call; providers that cannot
@@ -76,7 +76,7 @@ func (NoopProvider) Complete(context.Context, CompletionRequest) (CompletionResp
 // Evidence is one grounded observation. An agent finding is a list of
 // Evidence plus a confidence score — never a bare assertion.
 type Evidence struct {
-	Source     string    `json:"source"`     // e.g. "prometheus:cpu_usage", "k8s:pod/checkout-7d9"
+	Source     string    `json:"source"` // e.g. "prometheus:cpu_usage", "k8s:pod/checkout-7d9"
 	Timestamp  time.Time `json:"timestamp"`
 	Resource   string    `json:"resource"`
 	Detail     string    `json:"detail"`

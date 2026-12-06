@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/lib/pq"
 	"github.com/agentbantu-wq/sentinel/internal/model"
+	_ "github.com/lib/pq"
 )
 
 // NewPostgresStore opens a connection pool, applies migrations, and

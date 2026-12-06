@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/agentbantu-wq/sentinel/internal/ai"
+	"github.com/agentbantu-wq/sentinel/internal/auth"
 	"github.com/agentbantu-wq/sentinel/internal/model"
 	"github.com/agentbantu-wq/sentinel/internal/notify"
 	"github.com/agentbantu-wq/sentinel/internal/service"
 	"github.com/agentbantu-wq/sentinel/internal/store"
-	"github.com/agentbantu-wq/sentinel/internal/auth"
 )
 
 // testServer boots the full HTTP stack on a MemoryStore and returns the

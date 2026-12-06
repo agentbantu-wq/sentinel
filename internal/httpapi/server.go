@@ -31,12 +31,12 @@ import (
 
 // Server wires the store, service and AI runtime to HTTP routes.
 type Server struct {
-	store      store.Store
-	svc        *service.Service
-	aiRuntime  ai.Runtime
-	logger     *log.Logger
-	webDir     string
-	mux        *http.ServeMux
+	store     store.Store
+	svc       *service.Service
+	aiRuntime ai.Runtime
+	logger    *log.Logger
+	webDir    string
+	mux       *http.ServeMux
 }
 
 // Config carries server options.
