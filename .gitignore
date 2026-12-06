@@ -1,0 +1,11 @@
+bin/
+*.exe
+*.test
+*.out
+coverage.txt
+.env
+.env.*
+!.env.example
+sentinel
+dist/
+node_modules/

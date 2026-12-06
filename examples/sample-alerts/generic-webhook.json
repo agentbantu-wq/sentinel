@@ -1,0 +1,1 @@
+{"labels":{"datacenter":"us-central1","db":"checkout-primary","job":"checkout"},"service":"checkout","severity":"critical","source":"datadog-monitor-48213","summary":"All 50 connections in use for 4 minutes; new checkouts failing with timeouts.","title":"Checkout DB connection pool exhausted"}

@@ -1,0 +1,49 @@
+# Sentinel — Milestone 1 deployment.
+#   docker compose up -d
+# Then open http://localhost:8080 and sign in with the bootstrap admin
+# credentials printed in the server log on first start (or set
+# SENTINEL_ADMIN_EMAIL / SENTINEL_ADMIN_PASSWORD below).
+#
+# Postgres is the production store. The server applies migrations
+# automatically on startup (internal/store/migrations/001_init.sql).
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: sentinel
+    volumes:
+      - sentinel-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  sentinel:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SENTINEL_STORE: postgres
+      SENTINEL_DATABASE_URL: postgres://sentinel:${POSTGRES_PASSWORD:-change-me}@db:5432/sentinel?sslmode=disable
+      SENTINEL_ADDR: ":8080"
+      # SENTINEL_ADMIN_EMAIL: admin@example.com
+      # SENTINEL_ADMIN_PASSWORD: set-a-strong-password
+      # SENTINEL_SMTP_HOST: smtp.example.com:587
+      # SENTINEL_SMTP_USER: ""
+      # SENTINEL_SMTP_PASS: ""
+      # SENTINEL_SMTP_FROM: sentinel@example.com
+      # SENTINEL_ESCALATION_INTERVAL: 15s
+    volumes:
+      - ./web:/app/web:ro
+
+volumes:
+  sentinel-db:

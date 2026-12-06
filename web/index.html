@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel — Operations Overview</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 0.5rem 0; }
+  .critical { border-left: 5px solid #c0392b; } .warning { border-left: 5px solid #d4a017; }
+  .info { border-left: 5px solid #2471a3; }
+  .muted { color: #666; font-size: 0.9rem; }
+  code { background: #f4f4f4; padding: 0.1rem 0.3rem; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid #eee; padding: 0.4rem; text-align: left; }
+  #login { margin-bottom: 1rem; } input { padding: 0.4rem; margin-right: 0.4rem; }
+  button { padding: 0.4rem 0.8rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Sentinel <span class="muted">— AI-native on-call &amp; incident response (Milestone 1)</span></h1>
+<p class="muted">Deterministic paging. No AI is involved in delivering a page. AI investigation
+arrives in Milestone 3 and is currently disabled.</p>
+
+<div id="login">
+  <input id="email" type="email" placeholder="admin@sentinel.local" size="26">
+  <input id="password" type="password" placeholder="password" size="18">
+  <button onclick="doLogin()">Sign in</button>
+  <span id="loginMsg" class="muted"></span>
+</div>
+
+<h2>Active incidents</h2>
+<div id="incidents"><p class="muted">Sign in to load incidents.</p></div>
+
+<h2>Services</h2>
+<div id="services"><p class="muted">—</p></div>
+
+<h2>On-call now</h2>
+<div id="oncall"><p class="muted">—</p></div>
+
+<script>
+let token = null;
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({}, opts.headers, token ? { Authorization: 'Bearer ' + token } : {});
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+async function doLogin() {
+  const email = document.getElementById('email').value;
+  const password = document.getElementById('password').value;
+  try {
+    const out = await api('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    token = out.token;
+    document.getElementById('loginMsg').textContent = 'Signed in as ' + (out.user && out.user.name || email);
+    loadAll();
+  } catch (e) { document.getElementById('loginMsg').textContent = 'Login failed: ' + e.message; }
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+async function loadAll() {
+  try {
+    const inc = await api('/api/v1/incidents?status=triggered&limit=20');
+    const list = inc.incidents || [];
+    document.getElementById('incidents').innerHTML = list.length ? list.map(i =>
+      '<div class="card ' + esc(i.severity) + '"><strong>' + esc(i.title) + '</strong> ' +
+      '<span class="muted">' + esc(i.severity) + ' · ' + esc(i.status) + ' · ' + esc(i.created_at) + '</span><br>' +
+      '<span class="muted">incident ' + esc(i.id) + '</span> ' +
+      '<button onclick="ackIncident(\'' + i.id + '\')">Acknowledge</button> ' +
+      '<button onclick="resolveIncident(\'' + i.id + '\')">Resolve</button></div>').join('')
+      : '<p class="muted">No active incidents. Quiet on-call.</p>';
+  } catch (e) { document.getElementById('incidents').innerHTML = '<p class="muted">Failed to load: ' + esc(e.message) + '</p>'; }
+  try {
+    const svc = await api('/api/v1/services');
+    document.getElementById('services').innerHTML = (svc.services || []).length
+      ? '<table><tr><th>Service</th><th>Policy</th><th>Integration key</th></tr>' +
+        svc.services.map(s => '<tr><td>' + esc(s.name) + '</td><td><code>' + esc(s.escalation_policy_id) + '</code></td><td><code>' + esc((s.integration_key || '').slice(0, 12)) + '…</code></td></tr>').join('') + '</table>'
+      : '<p class="muted">No services yet. Create one via the API (see docs/api.md).</p>';
+  } catch (e) { /* ignore */ }
+  try {
+    const scheds = await api('/api/v1/schedules');
+    const rows = [];
+    for (const s of (scheds.schedules || [])) {
+      const oc = await api('/api/v1/schedules/' + s.id + '/oncall');
+      rows.push('<tr><td>' + esc(s.name) + '</td><td>' + esc(oc.user ? oc.user.name : oc.user_id || '—') + '</td><td>' + esc(oc.next_handoff || '') + '</td></tr>');
+    }
+    document.getElementById('oncall').innerHTML = rows.length
+      ? '<table><tr><th>Schedule</th><th>On call</th><th>Next handoff</th></tr>' + rows.join('') + '</table>'
+      : '<p class="muted">No schedules yet.</p>';
+  } catch (e) { /* ignore */ }
+}
+async function ackIncident(id) { await api('/api/v1/incidents/' + id + '/ack', { method: 'POST' }); loadAll(); }
+async function resolveIncident(id) { await api('/api/v1/incidents/' + id + '/resolve', { method: 'POST' }); loadAll(); }
+</script>
+</body>
+</html>

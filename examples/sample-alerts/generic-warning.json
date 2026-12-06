@@ -1,0 +1,1 @@
+{"labels":{"endpoint":"/v1/charge","job":"payments"},"service":"payments","severity":"warning","source":"grafana-alert-97","summary":"Payments API p99 latency breached the 800ms SLO for 10 consecutive minutes.","title":"p99 latency above 800ms for 10 minutes"}
