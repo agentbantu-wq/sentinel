@@ -519,8 +519,12 @@ func mustPolicyForStorms(t *testing.T, ts *httptest.Server, token string) string
 }
 
 // TestPolicySimulate: a dry run returns the exact page sequence for a
-// fixed 3am fire time, resolves the on-call user by name, and creates
+// 3am fire time, resolves the on-call user by name, and creates
 // no notifications and no audit events (a simulation must not page).
+// The fire time is today's 03:00 UTC, not a fixed calendar date:
+// mustService anchors the rotation at now-24h with a 168h shift, so a
+// hard-coded date falls before the rotation start once the calendar
+// moves past it and the on-call user stops resolving.
 func TestPolicySimulate(t *testing.T) {
 	ts, token, _ := testServer(t)
 	defer ts.Close()
@@ -548,7 +552,9 @@ func TestPolicySimulate(t *testing.T) {
 	before := doJSON(t, "GET", ts.URL+"/api/v1/audit?limit=500", token, nil, http.StatusOK)
 	beforeCount := len(before["events"].([]any))
 
-	body, _ := json.Marshal(map[string]any{"at": "2026-12-06T03:00:00Z"})
+	now := time.Now().UTC()
+	at := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, time.UTC)
+	body, _ := json.Marshal(map[string]any{"at": at.Format(time.RFC3339)})
 	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/policies/"+polID+"/simulate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -577,8 +583,8 @@ func TestPolicySimulate(t *testing.T) {
 	if len(out.Steps) != 2 {
 		t.Fatalf("steps = %d, want 2", len(out.Steps))
 	}
-	want0, _ := time.Parse(time.RFC3339, "2026-12-06T03:00:00Z")
-	want1, _ := time.Parse(time.RFC3339, "2026-12-06T03:05:00Z")
+	want0 := at
+	want1 := at.Add(5 * time.Minute)
 	if !out.Steps[0].FireAt.Equal(want0) || !out.Steps[1].FireAt.Equal(want1) {
 		t.Fatalf("fire times = %v, %v; want %v, %v", out.Steps[0].FireAt, out.Steps[1].FireAt, want0, want1)
 	}
