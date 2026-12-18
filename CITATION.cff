@@ -10,7 +10,6 @@ authors:
   - family-names: "Sampathi"
     given-names: "Shiva"
     affiliation: "ServiceNow"
-    orcid: ""
 keywords:
   - on-call
   - incident-response
