@@ -147,3 +147,15 @@ especially ADR-0002 — before proposing changes to the paging path.
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+## Citation
+
+If you use sentinel in your work, please cite it using the metadata in [CITATION.cff](CITATION.cff) — GitHub's "Cite this repository" button uses the same file. Author: Shiva Sampathi.
+
+## Related tools
+
+Part of a small set of deterministic, local-first reliability tools by the same author:
+
+- [alertnoise](https://github.com/agentbantu-wq/alertnoise) — audit alert history for noisy, flapping, non-actionable pages
+- [postmortem-copilot](https://github.com/agentbantu-wq/postmortem-copilot) — turn incident timelines into blameless postmortem drafts, with a deterministic eval gate
+- [k8s-timeline](https://github.com/agentbantu-wq/k8s-timeline) — reconstruct a Kubernetes incident timeline from cluster state
