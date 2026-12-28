@@ -52,8 +52,10 @@ autonomous incident response system.
 - No SSO/OIDC, no multi-tenancy — Milestone 5.
 - No Next.js frontend yet — v0.2.0 ships a static command center at `/`.
   The full 12-screen console is Milestone 2.
-- No production users. This is a v0.2.0 built and tested by its author;
-  adoption is zero and no production deployment is claimed.
+- No production users are claimed. This is a v0.2.0 built and tested by
+  its author; it is early, evaluation-stage software, and no production
+  deployment is claimed. If you try it, the feedback section below is
+  the fastest way to shape what gets built next.
 
 ## Quick start
 
@@ -82,6 +84,41 @@ curl -X POST http://localhost:8080/api/v1/ingest/generic \
 See [docs/api.md](docs/api.md) for the full API and
 [docs/milestone-1-plan.md](docs/milestone-1-plan.md) for what was built
 and how it was verified.
+
+## Evaluate it in 10 minutes
+
+No account, no AI provider, and no database are needed for a first look
+(the in-memory quick start above is enough):
+
+1. Start the server and sign in with the bootstrap admin credentials
+   printed in the log.
+2. Create a schedule, an escalation policy, and a service.
+3. Run the escalation simulator for a 3am fire time and check the exact
+   page sequence and on-call names it previews — it writes nothing and
+   pages nobody.
+4. Fire the sample generic-webhook alert above and watch the incident
+   appear in the command center with its timeline and
+   next-escalation preview.
+5. Acknowledge, then resolve, the incident and confirm escalation stops
+   and the audit log records each step.
+
+If any step does not behave as described here, that is a bug worth
+reporting — see below.
+
+## Feedback wanted
+
+Sentinel is early and the roadmap is driven by what evaluators actually
+hit. The most useful reports are concrete: what you tried, what you
+expected, and what happened instead.
+
+- **Bugs and feature requests:** open an issue — templates are provided
+  for both.
+- **Questions and design discussion:** use GitHub Discussions,
+  especially before proposing changes to the paging path (read ADR-0002
+  first).
+- **Trying it at work:** a short note on your setup (team size, current
+  paging tool, what is missing) is the single most valuable signal for
+  prioritising Milestone 2 integrations.
 
 ## Architecture in one paragraph
 
