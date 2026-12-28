@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and design discussion
+    url: https://github.com/agentbantu-wq/sentinel/discussions
+    about: Ask questions or discuss design before opening an issue
